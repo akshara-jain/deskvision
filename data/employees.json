@@ -1,0 +1,42 @@
+[
+  {
+    "id": "EMP001",
+    "name": "Rahul Sharma",
+    "dept": "Engineering",
+    "seat": "A-12",
+    "mode": "Office",
+    "attendance": "92%"
+  },
+  {
+    "id": "EMP002",
+    "name": "Priya Patel",
+    "dept": "Marketing",
+    "seat": "B-05",
+    "mode": "WFH",
+    "attendance": "87%"
+  },
+  {
+    "id": "EMP003",
+    "name": "Amit Khan",
+    "dept": "Sales",
+    "seat": "C-22",
+    "mode": "Office",
+    "attendance": "95%"
+  },
+  {
+    "id": "EMP004",
+    "name": "rahul sharma",
+    "dept": "Engineering",
+    "seat": "A-12",
+    "mode": "Office",
+    "attendance": "100%"
+  },
+  {
+    "id": "EMP005",
+    "name": "John Doe",
+    "dept": "Marketing",
+    "seat": "Seat-3",
+    "mode": "WFH",
+    "attendance": "100%"
+  }
+]

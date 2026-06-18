@@ -34,3 +34,18 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# database / logs
+*.db
+*.db-journal
+*.csv
+
+# large weights and media
+*.mp4
+*.pt
