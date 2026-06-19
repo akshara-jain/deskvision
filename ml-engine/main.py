@@ -3,6 +3,7 @@ import shutil
 import json
 import asyncio
 import time
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, WebSocket, WebSocketDisconnect, UploadFile, File, Form, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,28 +23,24 @@ except ImportError:
     from schemas import CameraSchema, EmployeeSchema, EmployeeCreate, WorkspaceMetrics, RecommendationSchema
     from occupancy_engine import active_cameras, start_camera_processor, stop_camera_processor
 
-app = FastAPI(title="DeskVision AI Enterprise API", version="1.0.0")
-
-# CORS Configuration
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # For dev environment, open to all origins
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Startup Seeding and initialization
-@app.on_event("startup")
-async def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     # 1. Create tables
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
 
+    # Deactivate all cameras on start for privacy and user control
+    try:
+        db.query(Camera).update({Camera.is_active: False})
+        db.commit()
+        print("All cameras deactivated on startup.")
+    except Exception as e:
+        print(f"Error resetting camera active states: {e}")
+
     # 2. Seed Cameras if empty
     if db.query(Camera).count() == 0:
-        webcam = Camera(name="CCTV Feed 1 (Webcam)", source="0", is_active=True)
-        video = Camera(name="CCTV Feed 2 (Workspace A)", source="./ml-engine/Test.mp4", is_active=True)
+        webcam = Camera(name="CCTV Feed 1 (Webcam)", source="0", is_active=False)
+        video = Camera(name="CCTV Feed 2 (Workspace A)", source="./ml-engine/Test.mp4", is_active=False)
         db.add(webcam)
         db.add(video)
         db.commit()
@@ -72,7 +69,7 @@ async def startup_event():
                             wfh_probability=wfh_prob
                         )
                         db.add(emp)
-                db.commit()
+                    db.commit()
                 print("Employees seeded from JSON.")
             except Exception as e:
                 print(f"Error seeding employees: {e}")
@@ -117,22 +114,33 @@ async def startup_event():
             if os.path.exists("ml-engine/Test.mp4"):
                 source = "ml-engine/Test.mp4"
             else:
-                print("⚠️ Test video file not found. Defaulting stream to webcam if webcam exists.")
-                source = "0"
+                print(f"⚠️ Test video file '{source}' not found. Camera '{cam.name}' will fall back to Synthetic Mock Mode.")
         try:
             start_camera_processor(cam.id, source, cam.name)
         except Exception as e:
             print(f"Failed to start camera {cam.name}: {e}")
 
     db.close()
+    yield
 
-# Shutdown cleanup
-@app.on_event("shutdown")
-def shutdown_event():
     # Stop all active camera threads
     for cam_id in list(active_cameras.keys()):
-        stop_camera_processor(cam_id)
+        try:
+            stop_camera_processor(cam_id)
+        except Exception as e:
+            print(f"Error stopping camera processor {cam_id}: {e}")
     print("All camera streams shut down.")
+
+app = FastAPI(title="DeskVision AI Enterprise API", version="1.0.0", lifespan=lifespan)
+
+# CORS Configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # For dev environment, open to all origins
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # --- CCTV MULTIPART STREAM ENDPOINT ---

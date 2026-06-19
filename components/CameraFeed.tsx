@@ -147,6 +147,9 @@ export default function CameraFeed({
         const data = await res.json();
         toast.success("CCTV video uploaded and initialized!");
         loadCameras();
+        if (setActiveCameraId) {
+          setActiveCameraId(data.camera_id);
+        }
         setSelectedCam({
           id: data.camera_id,
           name: file.name.split('.')[0],
@@ -217,9 +220,9 @@ export default function CameraFeed({
       </div>
 
       {/* Main Content Layout */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch flex-1">
-        {/* Left Side: Video Stream (2 cols) */}
-        <div className="md:col-span-2 bg-slate-950 rounded-xl overflow-hidden border border-slate-200 relative flex items-center justify-center min-h-[260px]">
+      <div className="flex flex-col gap-6 flex-1">
+        {/* Top Side: Video Stream (full width, 16:9 aspect ratio) */}
+        <div className="w-full aspect-video bg-slate-950 rounded-xl overflow-hidden border border-slate-200 relative flex items-center justify-center">
           {/* Custom Stream Watermarks */}
           <div className="absolute top-3 left-3 z-10 flex gap-2">
             <span className="bg-black/70 backdrop-blur-sm px-2.5 py-1 rounded text-[10px] font-bold text-white tracking-wide">
@@ -242,7 +245,7 @@ export default function CameraFeed({
               <img
                 src="/office_cctv.png"
                 alt="Mock CCTV Feed"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
               />
               {/* Overlay Bounding Boxes matching the screenshot */}
               <div className="absolute inset-0 w-full h-full pointer-events-none">
@@ -273,10 +276,10 @@ export default function CameraFeed({
           )}
         </div>
 
-        {/* Right Side: Occupancy Metrics cards (1 col) */}
-        <div className="flex flex-col justify-between gap-3">
+        {/* Bottom Side: Occupancy Metrics cards (horizontal row) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Card 1: Detection Status */}
-          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col justify-between flex-1">
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col justify-between min-h-[90px]">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Detection Status
             </span>
@@ -286,7 +289,7 @@ export default function CameraFeed({
           </div>
 
           {/* Card 2: Current Floor Count */}
-          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col justify-between flex-1">
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col justify-between min-h-[90px]">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Current Floor Count
             </span>
@@ -296,7 +299,7 @@ export default function CameraFeed({
           </div>
 
           {/* Card 3: Est. Seat Availability */}
-          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col justify-between flex-1">
+          <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 flex flex-col justify-between min-h-[90px]">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Est. Seat Availability
             </span>
@@ -308,7 +311,7 @@ export default function CameraFeed({
           {/* Purple Button */}
           <button 
             onClick={runDiagnostic}
-            className="w-full py-3 bg-[#7C5CFF] hover:bg-[#6849E2] text-white text-xs font-bold rounded-xl transition shadow-sm"
+            className="w-full py-3 bg-[#7C5CFF] hover:bg-[#6849E2] text-white text-xs font-bold rounded-xl transition shadow-sm self-center h-fit"
           >
             Run Diagnostic
           </button>

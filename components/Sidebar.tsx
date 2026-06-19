@@ -11,15 +11,20 @@ import {
   Settings 
 } from 'lucide-react';
 
-export default function Sidebar() {
+interface SidebarProps {
+  activeTab?: string;
+  onTabSelect?: (tab: string) => void;
+}
+
+export default function Sidebar({ activeTab = 'Dashboard', onTabSelect }: SidebarProps) {
   const menuItems = [
-    { name: 'Dashboard', icon: LayoutDashboard, active: true },
-    { name: 'Occupancy Monitoring', icon: Radio, active: false },
-    { name: 'Heatmaps', icon: Map, active: false },
-    { name: 'Workspace Analytics', icon: BarChart3, active: false },
-    { name: 'Meeting Rooms', icon: DoorOpen, active: false },
-    { name: 'WFH Management', icon: Home, active: false },
-    { name: 'AI Recommendations', icon: Sparkles, active: false },
+    { name: 'Dashboard', icon: LayoutDashboard },
+    { name: 'Occupancy Monitoring', icon: Radio },
+    { name: 'Heatmaps', icon: Map },
+    { name: 'Workspace Analytics', icon: BarChart3 },
+    { name: 'Meeting Rooms', icon: DoorOpen },
+    { name: 'WFH Management', icon: Home },
+    { name: 'AI Recommendations', icon: Sparkles },
   ];
 
   const adminItems = [
@@ -44,23 +49,28 @@ export default function Sidebar() {
         <nav className="space-y-1 px-3">
           {menuItems.map((item) => {
             const Icon = item.icon;
+            const isActive = activeTab === item.name;
             return (
               <a
                 key={item.name}
                 href="#"
-                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold transition-all group ${
-                  item.active
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (onTabSelect) onTabSelect(item.name);
+                }}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-semibold transition-all group relative ${
+                  isActive
                     ? 'bg-[#E8EEFA] text-[#083CA7]'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-[#083CA7]'
                 }`}
               >
                 <div className="flex items-center gap-3">
                   <Icon className={`w-4 h-4 transition-colors ${
-                    item.active ? 'text-[#083CA7]' : 'text-slate-400 group-hover:text-[#083CA7]'
+                    isActive ? 'text-[#083CA7]' : 'text-slate-400 group-hover:text-[#083CA7]'
                   }`} />
                   <span>{item.name}</span>
                 </div>
-                {item.active && (
+                {isActive && (
                   <div className="w-1.5 h-6 bg-[#083CA7] rounded-r absolute right-0" />
                 )}
               </a>
@@ -76,13 +86,24 @@ export default function Sidebar() {
 
           {adminItems.map((item) => {
             const Icon = item.icon;
+            const isActive = activeTab === item.name;
             return (
               <a
                 key={item.name}
                 href="#"
-                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-[#083CA7] transition-all group"
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (onTabSelect) onTabSelect(item.name);
+                }}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all group relative ${
+                  isActive
+                    ? 'bg-[#E8EEFA] text-[#083CA7]'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-[#083CA7]'
+                }`}
               >
-                <Icon className="w-4 h-4 text-slate-400 group-hover:text-[#083CA7] transition-colors" />
+                <Icon className={`w-4 h-4 transition-colors ${
+                  isActive ? 'text-[#083CA7]' : 'text-slate-400 group-hover:text-[#083CA7]'
+                }`} />
                 <span>{item.name}</span>
               </a>
             );

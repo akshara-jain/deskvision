@@ -216,8 +216,8 @@ class CameraStreamProcessor:
             cap = cv2.VideoCapture(self.source)
             
         if not cap.isOpened():
-            print(f"❌ Failed to open camera source: {self.source}")
-            self.running = False
+            print(f"⚠️ Failed to open camera source: {self.source}. Falling back to Synthetic Mock Stream Mode!")
+            self._run_mock_stream()
             return
 
         # Set webcam resolution to 1280x720 to prevent low-resolution/cropped default
@@ -267,6 +267,267 @@ class CameraStreamProcessor:
             cap.release()
             print(f"🛑 Camera stream '{self.name}' (ID: {self.camera_id}) stopped.")
 
+    def _run_mock_stream(self):
+        import numpy as np
+        import random
+        
+        # 1. Define seats if not already resolved
+        if not self.fixed_seats:
+            self.fixed_seats = []
+            if self.camera_id == 1:
+                # 8 seats: 2 rows, 4 columns
+                seat_w, seat_h = 80, 80
+                start_x, start_y = 150, 200
+                gap_x, gap_y = 200, 220
+                rows, cols = 2, 4
+            else:
+                # 12 seats: 3 rows, 4 columns
+                seat_w, seat_h = 80, 80
+                start_x, start_y = 150, 150
+                gap_x, gap_y = 200, 160
+                rows, cols = 3, 4
+                
+            seat_index = 1
+            for r in range(rows):
+                for c in range(cols):
+                    x1 = start_x + c * gap_x
+                    y1 = start_y + r * gap_y
+                    x2 = x1 + seat_w
+                    y2 = y1 + seat_h
+                    self.fixed_seats.append((f"Seat-{seat_index}", [x1, y1, x2, y2]))
+                    seat_index += 1
+            
+            # Save to DB
+            db = SessionLocal()
+            try:
+                from models import Seat
+                db.query(Seat).filter(Seat.camera_id == self.camera_id).delete()
+                for seat_id, box in self.fixed_seats:
+                    x1, y1, x2, y2 = box
+                    new_seat = Seat(
+                        seat_id=seat_id,
+                        camera_id=self.camera_id,
+                        x1=x1, y1=y1, x2=x2, y2=y2,
+                        status="Vacant"
+                    )
+                    db.add(new_seat)
+                db.commit()
+                print(f"Mock seats saved to database for camera {self.name}.")
+            except Exception as e:
+                db.rollback()
+                print(f"Error saving mock seats: {e}")
+            finally:
+                db.close()
+
+        # Initialize mock people walking in the room
+        people = []
+        for i in range(3):
+            people.append({
+                "id": i + 1,
+                "x": random.randint(100, 1100),
+                "y": random.randint(100, 600),
+                "vx": random.choice([-3, -2, 2, 3]),
+                "vy": random.choice([-3, -2, 2, 3]),
+                "state": "walking",
+                "target_seat_id": None,
+                "sit_timer": 0
+            })
+
+        print(f"🎬 Mock stream '{self.name}' (ID: {self.camera_id}) started.")
+        fps = 25
+        frame_delay = 1.0 / fps
+        db = SessionLocal()
+
+        try:
+            while self.running:
+                start_time = time.time()
+                
+                # Update positions
+                for p in people:
+                    if p["state"] == "walking":
+                        p["x"] += p["vx"]
+                        p["y"] += p["vy"]
+                        
+                        # Bounce borders
+                        if p["x"] < 50 or p["x"] > 1230:
+                            p["vx"] = -p["vx"]
+                        if p["y"] < 50 or p["y"] > 670:
+                            p["vy"] = -p["vy"]
+                            
+                        # Check if near a vacant seat and decide to sit
+                        for seat_id, box in self.fixed_seats:
+                            targeted = any(other_p["target_seat_id"] == seat_id for other_p in people)
+                            if not targeted:
+                                x1, y1, x2, y2 = box
+                                scx, scy = (x1 + x2) // 2, (y1 + y2) // 2
+                                dist = ((p["x"] - scx)**2 + (p["y"] - scy)**2)**0.5
+                                if dist < 120 and random.random() < 0.02:
+                                    p["state"] = "moving"
+                                    p["target_seat_id"] = seat_id
+                                    break
+                                    
+                    elif p["state"] == "moving":
+                        # Move toward target seat center
+                        target_box = next(box for seat_id, box in self.fixed_seats if seat_id == p["target_seat_id"])
+                        x1, y1, x2, y2 = target_box
+                        scx, scy = (x1 + x2) // 2, (y1 + y2) // 2
+                        
+                        dx = scx - p["x"]
+                        dy = scy - p["y"]
+                        dist = (dx**2 + dy**2)**0.5
+                        if dist < 8:
+                            p["x"], p["y"] = scx, scy
+                            p["state"] = "sitting"
+                            p["sit_timer"] = random.randint(150, 450) # 6 to 18 seconds
+                        else:
+                            p["x"] += int(4 * dx / dist)
+                            p["y"] += int(4 * dy / dist)
+                            
+                    elif p["state"] == "sitting":
+                        p["sit_timer"] -= 1
+                        if p["sit_timer"] <= 0:
+                            p["state"] = "walking"
+                            p["target_seat_id"] = None
+                            p["vx"] = random.choice([-3, -2, 2, 3])
+                            p["vy"] = random.choice([-3, -2, 2, 3])
+
+                # Determine occupancy state for each seat
+                occupied_count = 0
+                seats_data = []
+                for seat_id, box in self.fixed_seats:
+                    is_occupied = any(p["state"] == "sitting" and p["target_seat_id"] == seat_id for p in people)
+                    status = "Occupied" if is_occupied else "Vacant"
+                    if is_occupied:
+                        occupied_count += 1
+                    seats_data.append({
+                        "seat_id": seat_id,
+                        "status": status,
+                        "box": box
+                    })
+
+                # Calculate metrics
+                total_seats = len(self.fixed_seats)
+                vacant_seats = total_seats - occupied_count
+                utilization = (occupied_count / max(total_seats, 1)) * 100.0
+
+                with self.lock:
+                    self.latest_metrics = {
+                        "total_seats": total_seats,
+                        "occupied_seats": occupied_count,
+                        "vacant_seats": vacant_seats,
+                        "utilization": round(utilization, 1),
+                        "people_count": sum(1 for p in people if p["state"] != "sitting"),
+                        "seats_data": seats_data
+                    }
+
+                # Periodically save status to CSV and SQLite
+                current_time = time.time()
+                if current_time - self.last_csv_save >= self.save_interval:
+                    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    dt_now = datetime.now()
+                    
+                    try:
+                        with open(csv_file_path, "a", newline="") as f:
+                            writer = csv.writer(f)
+                            for item in seats_data:
+                                writer.writerow([timestamp, item["seat_id"], item["status"]])
+                    except Exception as e:
+                        print(f"Error saving mock stream to CSV: {e}")
+
+                    try:
+                        from models import Seat, OccupancyRecord
+                        for item in seats_data:
+                            sid = item["seat_id"]
+                            status = item["status"]
+                            x1, y1, x2, y2 = item["box"]
+
+                            db_seat = db.query(Seat).filter(Seat.camera_id == self.camera_id, Seat.seat_id == sid).first()
+                            if db_seat:
+                                db_seat.status = status
+                                db_seat.x1, db_seat.y1, db_seat.x2, db_seat.y2 = x1, y1, x2, y2
+                            else:
+                                new_seat = Seat(
+                                    seat_id=sid,
+                                    camera_id=self.camera_id,
+                                    x1=x1, y1=y1, x2=x2, y2=y2,
+                                    status=status
+                                )
+                                db.add(new_seat)
+
+                            record = OccupancyRecord(
+                                seat_id=sid,
+                                camera_id=self.camera_id,
+                                timestamp=dt_now,
+                                status=status,
+                                utilization_score=1.0 if status == "Occupied" else 0.0
+                            )
+                            db.add(record)
+                        db.commit()
+                    except Exception as e:
+                        db.rollback()
+                        print(f"Error saving mock stream database records: {e}")
+                    
+                    self.last_csv_save = current_time
+
+                # Generate drawing
+                frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                frame[:] = (30, 25, 20) # Slate dark gray background
+                
+                # Draw grid lines for high-tech aesthetic
+                for x in range(0, 1280, 80):
+                    cv2.line(frame, (x, 0), (x, 720), (35, 30, 25), 1)
+                for y in range(0, 720, 80):
+                    cv2.line(frame, (0, y), (1280, y), (35, 30, 25), 1)
+
+                # Draw office tables
+                # Table A: Row 1
+                cv2.rectangle(frame, (100, 180), (950, 300), (55, 45, 40), -1)
+                cv2.rectangle(frame, (100, 180), (950, 300), (80, 70, 60), 2)
+                cv2.putText(frame, "Desk Row A (Engineering Cluster)", (115, 175), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (150, 140, 130), 2)
+
+                # Table B: Row 2
+                cv2.rectangle(frame, (100, 400), (950, 520), (55, 45, 40), -1)
+                cv2.rectangle(frame, (100, 400), (950, 520), (80, 70, 60), 2)
+                cv2.putText(frame, "Desk Row B (Marketing Cluster)", (115, 395), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (150, 140, 130), 2)
+
+                # Draw people walking
+                for p in people:
+                    if p["state"] != "sitting":
+                        # Draw person indicator (circle)
+                        cv2.circle(frame, (p["x"], p["y"]), 18, (15, 196, 241), -1) # Yellow circle
+                        cv2.circle(frame, (p["x"], p["y"]), 18, (255, 255, 255), 2)
+                        cv2.putText(
+                            frame,
+                            f"P{p['id']}",
+                            (p["x"] - 10, p["y"] + 5),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.4,
+                            (0, 0, 0),
+                            2
+                        )
+                        # Draw bounding box for tracking aesthetic
+                        px1, py1 = p["x"] - 22, p["y"] - 22
+                        px2, py2 = p["x"] + 22, p["y"] + 22
+                        cv2.rectangle(frame, (px1, py1), (px2, py2), (15, 196, 241), 1)
+
+                # Overlay watermark / diagnostic
+                cv2.putText(frame, "SYNTHETIC SIMULATED CCTV FEED", (20, 680), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (120, 120, 120), 1)
+                
+                # Overlay stats on frame
+                self._draw_overlay(frame)
+
+                # Delay to maintain standard video play speed
+                elapsed = time.time() - start_time
+                sleep_time = max(0.005, frame_delay - elapsed)
+                time.sleep(sleep_time)
+
+        except Exception as e:
+            print(f"Error in mock stream thread: {e}")
+        finally:
+            db.close()
+            print(f"🛑 Mock stream '{self.name}' (ID: {self.camera_id}) stopped.")
+
+
     def _process_frame(self, frame, db: Session):
         h, w, _ = frame.shape
         chair_boxes = []
@@ -284,6 +545,10 @@ class CameraStreamProcessor:
 
         # If seats are not yet resolved, run detection on both person and chair
         if not self.fixed_seats:
+            if not hasattr(self, 'seat_detection_attempts'):
+                self.seat_detection_attempts = 0
+            self.seat_detection_attempts += 1
+
             with model_lock:
                 results = active_model(frame, classes=[chair_cls, person_cls], verbose=False)
             for result in results:
@@ -318,6 +583,43 @@ class CameraStreamProcessor:
                 except Exception as e:
                     db.rollback()
                     print(f"Error saving seats to database: {e}")
+            elif self.seat_detection_attempts >= 15:
+                # Fallback layout: generate default grid of seats
+                print(f"⚠️ YOLO did not detect chairs after 15 frames. Seeding default seat layout for camera '{self.name}'.")
+                self.fixed_seats = []
+                # 8 seats grid
+                seat_w, seat_h = int(w * 0.08), int(h * 0.12)
+                start_x, start_y = int(w * 0.15), int(h * 0.25)
+                gap_x, gap_y = int(w * 0.18), int(h * 0.28)
+                rows, cols = 2, 4
+                
+                seat_index = 1
+                for r in range(rows):
+                    for c in range(cols):
+                        x1 = start_x + c * gap_x
+                        y1 = start_y + r * gap_y
+                        x2 = x1 + seat_w
+                        y2 = y1 + seat_h
+                        self.fixed_seats.append((f"Seat-{seat_index}", [x1, y1, x2, y2]))
+                        seat_index += 1
+                        
+                try:
+                    from models import Seat
+                    db.query(Seat).filter(Seat.camera_id == self.camera_id).delete()
+                    for seat_id, box in self.fixed_seats:
+                        x1, y1, x2, y2 = box
+                        new_seat = Seat(
+                            seat_id=seat_id,
+                            camera_id=self.camera_id,
+                            x1=x1, y1=y1, x2=x2, y2=y2,
+                            status="Vacant"
+                        )
+                        db.add(new_seat)
+                    db.commit()
+                    print(f"Successfully seeded {len(self.fixed_seats)} fallback seats for camera {self.name}.")
+                except Exception as e:
+                    db.rollback()
+                    print(f"Error saving fallback seats to database: {e}")
         else:
             # We already have a resolved seat layout. Only detect people
             with model_lock:
