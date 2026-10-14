@@ -76,14 +76,14 @@ export default function Dashboard() {
   const [showOfficeDropdown, setShowOfficeDropdown] = useState(false);
   const [showDateDropdown, setShowDateDropdown] = useState(false);
 
-  // REST & Live combined metrics
+  // REST & Live combined metrics — start at 0 so dashboard shows real detected values
   const [metrics, setMetrics] = useState({
-    total_seats: 12,
-    occupied_seats: 5,
-    vacant_seats: 7,
-    utilization_percentage: 78.4,
-    wfh_count: 842,
-    savings_amount: 2145
+    total_seats: 0,
+    occupied_seats: 0,
+    vacant_seats: 0,
+    utilization_percentage: 0,
+    wfh_count: 0,
+    savings_amount: 0
   });
 
   const [wsConnected, setWsConnected] = useState(false);
@@ -102,6 +102,38 @@ export default function Dashboard() {
 
   // Dynamic trends based on date range
   const getTrendData = () => {
+    const activeCamData = liveData[activeCameraId];
+    if (activeCamData) {
+      const C = activeCamData.total_seats;
+      if (dateRange === 'Last 7 Days') {
+        return [
+          { name: 'Mon', actual: Math.round(C * 0.68), capacity: C, isPredictive: false },
+          { name: 'Tue', actual: Math.round(C * 0.74), capacity: C, isPredictive: false },
+          { name: 'Wed', actual: Math.round(C * 0.78), capacity: C, isPredictive: false },
+          { name: 'Thu', actual: Math.round(C * 0.71), capacity: C, isPredictive: false },
+          { name: 'Fri', actual: Math.round(C * 0.62), capacity: C, isPredictive: false },
+          { name: 'Sat', actual: Math.round(C * 0.15), capacity: C, isPredictive: true },
+        ];
+      }
+      if (dateRange === 'Last 30 Days') {
+        return [
+          { name: 'Week 1', actual: Math.round(C * 0.71), capacity: C, isPredictive: false },
+          { name: 'Week 2', actual: Math.round(C * 0.78), capacity: C, isPredictive: false },
+          { name: 'Week 3', actual: Math.round(C * 0.82), capacity: C, isPredictive: false },
+          { name: 'Week 4', actual: Math.round(C * 0.69), capacity: C, isPredictive: false },
+          { name: 'Next Wk', actual: Math.round(C * 0.73), capacity: C, isPredictive: true },
+        ];
+      }
+      return [
+        { name: '08:00', actual: Math.round(C * 0.40), capacity: C, isPredictive: false },
+        { name: '10:00', actual: Math.round(C * 0.75), capacity: C, isPredictive: false },
+        { name: '12:00', actual: Math.round(C * 0.85), capacity: C, isPredictive: false },
+        { name: '14:00', actual: Math.round(C * 0.90), capacity: C, isPredictive: false },
+        { name: '16:00', actual: Math.round(C * 0.70), capacity: C, isPredictive: false },
+        { name: '18:00', actual: activeCamData.occupied_seats, capacity: C, isPredictive: true },
+      ];
+    }
+
     if (dateRange === 'Last 7 Days') {
       return [
         { name: 'Mon', actual: 680, capacity: 1000, isPredictive: false },
@@ -128,27 +160,57 @@ export default function Dashboard() {
 
   // Dynamic metrics calculation with office selector override
   const getDisplayMetrics = () => {
-    if (office === 'London Office') {
+    // Pick camera data by activeCameraId or take the first active camera in liveData
+    let activeCamData = liveData[activeCameraId];
+    if (!activeCamData && Object.keys(liveData).length > 0) {
+      const firstCamId = Object.keys(liveData)[0];
+      activeCamData = liveData[Number(firstCamId)];
+    }
+
+    // When WebSocket is connected, ALWAYS use live AI data (even if seats=0 during calibration)
+    if (wsConnected && activeCamData !== undefined) {
+      const utilPercentage = activeCamData.total_seats > 0
+        ? Math.round((activeCamData.occupied_seats / activeCamData.total_seats) * 1000) / 10
+        : 0;
+      return {
+        total_seats: activeCamData.total_seats,
+        occupied_seats: activeCamData.occupied_seats,
+        vacant_seats: activeCamData.vacant_seats,
+        utilization_percentage: utilPercentage,
+        wfh_count: metrics.wfh_count,
+        savings_amount: activeCamData.vacant_seats * 15000,
+        people_count: activeCamData.people_count !== undefined ? activeCamData.people_count : activeCamData.occupied_seats
+      };
+    }
+
+    // Backend offline fallback — use local `metrics` state (loaded from REST or reset to 0)
+    // Only use office-specific mock data when backend is fully offline AND office is switched
+    if (!wsConnected && office === 'London Office') {
       return {
         total_seats: 120,
         occupied_seats: 82,
         vacant_seats: 38,
         utilization_percentage: 68.3,
         wfh_count: 320,
-        savings_amount: 1280
+        savings_amount: 190,
+        people_count: 320
       };
     }
-    if (office === 'Tokyo Hub') {
+    if (!wsConnected && office === 'Tokyo Hub') {
       return {
         total_seats: 80,
         occupied_seats: 68,
         vacant_seats: 12,
         utilization_percentage: 85.0,
         wfh_count: 140,
-        savings_amount: 840
+        savings_amount: 60,
+        people_count: 115
       };
     }
-    return metrics;
+    return {
+      ...metrics,
+      people_count: metrics.wfh_count > 0 ? metrics.wfh_count : metrics.occupied_seats
+    };
   };
 
   const displayMetrics = getDisplayMetrics();
@@ -164,7 +226,7 @@ export default function Dashboard() {
           total_seats: data.total_seats,
           occupied_seats: data.occupied_seats,
           vacant_seats: data.vacant_seats,
-          utilization_percentage: data.utilization_percentage > 0 ? data.utilization_percentage : 78.4,
+          utilization_percentage: data.utilization_percentage !== undefined && data.utilization_percentage !== null ? data.utilization_percentage : 78.4,
           savings_amount: data.savings_amount > 0 ? Math.round(data.savings_amount / 7000) : 2145
         }));
       }
@@ -198,22 +260,24 @@ export default function Dashboard() {
           if (data && Object.keys(data).length > 0) {
             let total = 0;
             let occupied = 0;
-            
+            let peopleCount = 0;
+
             Object.values(data).forEach((cam: any) => {
-              total += cam.total_seats;
-              occupied += cam.occupied_seats;
+              total += cam.total_seats ?? 0;
+              occupied += cam.occupied_seats ?? 0;
+              peopleCount += cam.people_count ?? 0;
             });
 
-            if (total > 0) {
-              setMetrics(prev => ({
-                ...prev,
-                total_seats: total,
-                occupied_seats: occupied,
-                vacant_seats: total - occupied,
-                utilization_percentage: Math.round((occupied / total) * 1000) / 10,
-                savings_amount: Math.round(((total - occupied) * 15000) / 7000) || 2145
-              }));
-            }
+            // Always update metrics from live WS — even if total=0 (calibrating)
+            setMetrics(prev => ({
+              ...prev,
+              total_seats: total,
+              occupied_seats: occupied,
+              vacant_seats: total - occupied,
+              utilization_percentage: total > 0 ? Math.round((occupied / total) * 1000) / 10 : 0,
+              wfh_count: peopleCount,
+              savings_amount: total > 0 ? Math.round(((total - occupied) * 15000) / 7000) : 0
+            }));
           }
         } catch (e) {
           console.error("Error parsing live WebSocket payload", e);
@@ -368,7 +432,7 @@ export default function Dashboard() {
                     Employees Present
                   </span>
                   <span className="text-2xl font-bold text-slate-800 mt-1 block">
-                    {office === 'London Office' ? '320' : office === 'Tokyo Hub' ? '115' : '1,482'}
+                    {displayMetrics.people_count !== undefined ? displayMetrics.people_count.toLocaleString() : (office === 'London Office' ? '320' : office === 'Tokyo Hub' ? '115' : '1,482')}
                   </span>
                 </div>
               </div>

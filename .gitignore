@@ -49,3 +49,19 @@ __pycache__/
 # large weights and media
 *.mp4
 *.pt
+node_modules
+
+# Local Python environments
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Local data and temporary files
+ml-engine/data/
+scratch/.vscode/
+
+# Local data and temporary files
+ml-engine/data/
+scratch/
+.vscode/

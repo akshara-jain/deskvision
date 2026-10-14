@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { Camera, Video, Upload, Play, Square, RefreshCw, Maximize2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -16,8 +16,8 @@ interface CameraFeedProps {
   liveVacancy?: number;
 }
 
-export default function CameraFeed({ 
-  activeCameraId, 
+export default function CameraFeed({
+  activeCameraId,
   setActiveCameraId,
   liveOccupancy = 142,
   liveVacancy = 28
@@ -42,6 +42,9 @@ export default function CameraFeed({
           const active = data.find((c: CameraItem) => c.is_active) || data[0];
           setSelectedCam(active);
           setIsPlaying(active.is_active);
+          if (setActiveCameraId) {
+            setActiveCameraId(active.id);
+          }
         }
       } else {
         throw new Error("API response was not OK");
@@ -85,10 +88,10 @@ export default function CameraFeed({
 
   const toggleStream = async (start: boolean, specificModel = modelType) => {
     if (!selectedCam) return;
-    const url = start 
+    const url = start
       ? `http://localhost:8000/api/cameras/start/${selectedCam.id}?model_type=${specificModel}`
       : `http://localhost:8000/api/cameras/stop/${selectedCam.id}`;
-    
+
     try {
       const res = await fetch(url, { method: 'POST' });
       if (res.ok) {
@@ -176,12 +179,39 @@ export default function CameraFeed({
     }, 2000);
   };
 
-  const currentStreamUrl = selectedCam && isPlaying 
+  const currentStreamUrl = selectedCam && isPlaying
     ? `http://localhost:8000/api/cctv/${selectedCam.id}/stream?t=${Date.now()}&retry=${retryCount}`
     : '';
 
-  const runDiagnostic = () => {
-    toast.success("AI Diagnostic running... Model weights verified. Optical flow and threshold limits active.");
+  const runDiagnostic = async () => {
+    if (!selectedCam) {
+      toast.error("No active camera selected for diagnostics");
+      return;
+    }
+
+    toast.info("Running AI System Diagnostics...");
+    try {
+      const res = await fetch(`http://localhost:8000/api/cameras/diagnostic/${selectedCam.id}`, {
+        method: 'POST'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        toast.success(
+          <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-700">
+            <span className="font-bold text-emerald-600 text-xs">AI Diagnostics Success!</span>
+            <span>ðŸ–¥ï¸ Hardware Accelerator: <span className="text-slate-900">{data.device}</span> ({data.cuda_available ? 'CUDA Active' : 'CPU Mode'})</span>
+            <span>ðŸ§  Model: <span className="text-slate-900">YOLOv8 {data.model_type}</span> (PyTorch {data.pytorch_version})</span>
+            <span>ðŸ”„ Calibration: Reset {data.deleted_seats_count} saved seat nodes</span>
+            <span className="text-[10px] text-slate-500 italic mt-1">Status: Resetting spatial scan to recalibrate space...</span>
+          </div>,
+          { duration: 7000 }
+        );
+      } else {
+        toast.error("Failed to run diagnostics on target camera");
+      }
+    } catch (err) {
+      toast.error("Connection error running system diagnostics");
+    }
   };
 
   return (
@@ -193,8 +223,8 @@ export default function CameraFeed({
           <h3 className="text-lg font-bold text-slate-800">Live Occupancy Detection</h3>
         </div>
         <div className="flex items-center gap-3">
-          <select 
-            value={selectedCam?.id || ''} 
+          <select
+            value={selectedCam?.id || ''}
             onChange={(e) => {
               const val = parseInt(e.target.value);
               const cam = cameras.find(c => c.id === val);
@@ -247,31 +277,6 @@ export default function CameraFeed({
                 alt="Mock CCTV Feed"
                 className="w-full h-full object-contain"
               />
-              {/* Overlay Bounding Boxes matching the screenshot */}
-              <div className="absolute inset-0 w-full h-full pointer-events-none">
-                <svg viewBox="0 0 640 360" className="w-full h-full">
-                  {/* Left Box */}
-                  <rect 
-                    x={210} 
-                    y={150} 
-                    width={35} 
-                    height={95} 
-                    fill="none" 
-                    stroke="#083CA7" 
-                    strokeWidth={2} 
-                  />
-                  {/* Right Box */}
-                  <rect 
-                    x={280} 
-                    y={165} 
-                    width={40} 
-                    height={85} 
-                    fill="none" 
-                    stroke="#083CA7" 
-                    strokeWidth={2} 
-                  />
-                </svg>
-              </div>
             </div>
           )}
         </div>
@@ -309,7 +314,7 @@ export default function CameraFeed({
           </div>
 
           {/* Purple Button */}
-          <button 
+          <button
             onClick={runDiagnostic}
             className="w-full py-3 bg-[#7C5CFF] hover:bg-[#6849E2] text-white text-xs font-bold rounded-xl transition shadow-sm self-center h-fit"
           >
@@ -326,8 +331,8 @@ export default function CameraFeed({
             onChange={(e) => handleModelChange(e.target.value as 'nano' | 'custom')}
             className="bg-white border border-slate-200 text-[#083CA7] font-bold rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#083CA7] transition cursor-pointer hover:bg-slate-50"
           >
-            <option value="nano">⚡ YOLOv8 Nano</option>
-            <option value="custom">🧠 Custom Trained</option>
+            <option value="nano">âš¡ YOLOv8 Nano</option>
+            <option value="custom">ðŸ§  Custom Trained</option>
           </select>
           <span className="text-xs font-mono text-slate-400 font-semibold bg-slate-50 px-2 py-1 rounded">FPS: {fps}</span>
         </div>
@@ -352,11 +357,11 @@ export default function CameraFeed({
           <label className="flex items-center gap-1.5 px-4 py-1.5 bg-white border border-slate-200 text-slate-600 hover:text-[#083CA7] hover:border-[#083CA7] text-xs font-bold rounded-lg cursor-pointer transition shadow-sm">
             <Upload className="w-3.5 h-3.5" />
             <span>{uploading ? 'Analyzing...' : 'Upload MP4 Video'}</span>
-            <input 
-              type="file" 
-              accept="video/mp4" 
-              onChange={handleFileUpload} 
-              className="hidden" 
+            <input
+              type="file"
+              accept="video/mp4"
+              onChange={handleFileUpload}
+              className="hidden"
               disabled={uploading}
             />
           </label>

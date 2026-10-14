@@ -47,6 +47,7 @@ class OccupancyRecord(Base):
     timestamp = Column(DateTime, index=True, default=func.now())
     status = Column(String)  # Occupied, Vacant
     utilization_score = Column(Float, default=0.0)
+    duration_seconds = Column(Integer, default=0, nullable=True)
 
 class Recommendation(Base):
     __tablename__ = "recommendations"
